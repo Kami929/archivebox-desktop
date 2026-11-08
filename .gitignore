@@ -1,0 +1,23 @@
+# Build output
+archivebox/src-tauri/target/
+archivebox/src-tauri/gen/
+
+# Node
+node_modules/
+dist/
+
+# Local workspace, build cache and delivery artifacts
+work/
+outputs/
+.agent-handoff/
+.agents/
+
+# Internal notes kept out of the published tree
+HANDOFF.md
+AGENTS.md
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

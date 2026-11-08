@@ -1,0 +1,6 @@
+{
+  "name": "pdfium-win-x64.tgz",
+  "browser_download_url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8138/pdfium-win-x64.tgz",
+  "digest": "sha256:8d48973e3eb472dda0f5f2435e595ac043f9f2219dd71883392f549445afa8a5",
+  "size": 4031929
+}

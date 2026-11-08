@@ -1,0 +1,10 @@
+# Keep the repository byte-exact for fixtures and native assets.
+* text=auto
+*.pdf binary
+*.docx binary
+*.dll binary
+*.png binary
+*.ico binary
+*.exe binary
+*.zip binary
+*.lock binary
