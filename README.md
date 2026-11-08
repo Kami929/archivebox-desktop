@@ -1,52 +1,157 @@
 # ArchiveBox（归档盒）
 
-Windows 11 桌面悬浮归档盒：把文件拖到桌面上的小盒子里就完成归档，之后可以按文件名和正文检索；分类可以随时调整，归档时间独立于文件系统时间。所有归档内容都是普通本地文件，卸载不会删除。
+Windows 11 桌面悬浮归档盒：把文件拖进桌面上的小盒子就完成归档，之后按**文件名和正文**检索；分类随时可调，归档时间独立于文件系统。可选接入自己的 DeepSeek Key 做快速分类，发送前必须确认。
 
-内置可选的 DeepSeek 快速分类：用你自己的 API Key 为收件箱文件生成分类建议，发送前必须确认，建议可逐条修改或跳过。
+![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.99-000000?logo=rust&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-FTS5%20trigram-003B57?logo=sqlite&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-11-0078D6?logo=windows&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-2ea44f)
+![Version](https://img.shields.io/badge/version-1.0.0-blue)
 
-![快速分类建议](docs/images/ai-suggestions.png)
+## 界面展示
 
-## 功能
+收件箱多选后一键发起分类，建议逐条可改；确认前会列出将发送的字段：
 
-- **悬浮盒归档**：把普通文件拖到悬浮盒即复制进「待分类收件箱」，源文件保留；拖到展开面板的某个分类则直接归入该分类。
-- **分类管理**：新建、重命名、删除空分类；二次分类保留稳定文件 ID 和原归档时间；撤销会校验副本身份与内容。
-- **本地全文检索**：PDF 文字层、DOCX、TXT；SQLite FTS5 trigram 索引，支持中文长词与子串；文件名命中优先，可切换归档时间排序，命中处高亮。
-- **索引状态**：区分「等待/提取中」「仅文件名」「提取失败」，可手动重建索引。
-- **可选 DeepSeek 分类**：默认关闭；Key 存 Windows 凭据管理器、界面只显示掩码；发送前列出目标服务、文件数、候选分类与字段，正文摘录每份最多 1000 字且需显式勾选；建议逐项校验，可改、可跳过，失败项可重试。
-- **本地优先**：除你明确确认的 AI 请求外，归档、索引和检索都不联网。
+![收件箱多选与快速分类入口](docs/images/inbox-quick-classify.png)
 
-## 下载
+发送前确认页：目标服务、文件数、候选分类、字段与费用提示，正文摘录需显式勾选：
 
-发布页提供安装包与校验清单：[Releases](../../releases)。
+![发送前确认](docs/images/classify-confirm.png)
 
-- `ArchiveBox_1.0.0_x64-setup.exe`：当前用户 NSIS 安装包
-- `ArchiveBox-1.0.0-source.zip`：源码包
-- `SHA256SUMS.txt`：校验值
+真实 DeepSeek 返回的分类建议（2 份合成样本，975 毫秒）：
 
-卸载只删除安装目录，归档根目录中的文件与 `%LOCALAPPDATA%` 下的数据库都会保留。
+![分类建议](docs/images/ai-suggestions.png)
 
-## 开发
+> 截图使用合成演示文档，不含真实个人文件。
 
-需要 Windows 11 x64、Node.js 24、Rust MSVC、Visual Studio C++ Build Tools、Windows SDK 和 WebView2。
+## 解决什么问题
+
+在资源管理器里归档一个文件通常要：打开窗口 → 找到目标目录 → 拖拽/复制 → 改名。文件多了之后，**忘记文件名就找不回来**。ArchiveBox 把这件事压缩成一次拖放，并在本地为 PDF/DOCX/TXT 建立正文索引，使「记得内容、忘了文件名」也能检索。
+
+三个设计约束贯穿始终：
+
+- **本地优先**：归档、提取、索引、检索全在本机；除用户确认的 AI 请求外不联网。
+- **不锁定文件**：归档结果是用户指定根目录下的普通文件，卸载不删除。
+- **永不静默覆盖/删除**：同名自动加序号，撤销前校验副本身份与内容。
+
+## 核心能力
+
+- **悬浮盒归档**：64×64 无边框置顶窗，拖入即复制到「待分类收件箱」；拖到展开面板的分类则直接归入该分类。
+- **分类管理**：新建/重命名/删除空分类，二次分类保留稳定文件 ID 与原归档时间；撤销校验 SHA-256 与后续操作依赖。
+- **本地全文检索**：PDF 文字层、DOCX、TXT；中文长词与子串可检索，文件名命中优先，可切换归档时间排序，摘要高亮。
+- **索引可观测**：区分「等待/提取中」「仅文件名」「提取失败」，支持重建索引。
+- **可选 DeepSeek 分类**：Key 存 Windows 凭据管理器；发送前确认字段；建议逐项校验（伪造/重复/缺失）、可改可跳过、失败项可重试。
+- **离线可用**：AI 关闭时归档、索引、检索均不发起网络请求。
+
+## 架构
+
+```mermaid
+flowchart LR
+    U["Windows 桌面"] --> W["悬浮盒 / 归档面板<br/>React 19 + TypeScript"]
+    W -->|Tauri IPC| R["Rust 后端"]
+    R --> DB[("SQLite<br/>FTS5 trigram")]
+    R --> FS["归档根目录<br/>普通文件 + 操作日志"]
+    R --> EX["PDFium 子进程<br/>Job Object 限额"]
+    R --> CM["Windows 凭据管理器"]
+    R -->|HTTPS · WinHTTP| AI["DeepSeek API<br/>（可选，需确认）"]
+```
+
+关键边界：
+
+- **前端不碰磁盘**：所有文件操作由 Rust 封装，前端只传稳定的 file id，不拼接路径。
+- **文件身份不依赖路径**：用卷序列号 + 文件索引作为 identity，改名/移动后仍能校验副本。
+- **AI 只拿得到文本**：模型收到临时编号、文件名、分类名和可选摘录；不含路径、文件本体或完整索引。
+
+## 技术栈
+
+| 层 | 选型 | 为什么 |
+|---|---|---|
+| 桌面框架 | **Tauri 2** | 安装包约 6.5 MB、常驻内存低；Rust 侧可直接调用 Win32，比 Electron 更适合做托盘/置顶/拖放这类系统集成。 |
+| 后端 | **Rust**（rusqlite / windows-sys / pdfium-render） | 文件复制、原子落盘、SHA-256 校验、Job Object 限额都需要零 GC、可预测的系统调用。 |
+| 前端 | **React 19 + TypeScript** | 面板以状态驱动为主；`tsc --noEmit` 作为提交前类型闸门。 |
+| 数据 | **SQLite + FTS5（trigram）** | 单机零运维；trigram 让中文子串检索不依赖分词词典。 |
+| 文本提取 | **PDFium（原生 DLL）+ DOCX(ZIP/XML) + encoding_rs** | PDF 用工业级解析器，DOCX 直接解 XML；提取放在独立子进程里隔离崩溃。 |
+| Windows 集成 | **windows-sys**（Shell、凭据管理器、WinHTTP、Job Objects） | 托盘、默认程序打开、资源管理器定位、密钥存储、HTTPS 全部走系统 API。 |
+| AI（可选） | **DeepSeek Chat API**，自研 WinHTTP 客户端 | 不引入 HTTP crate；用系统 TLS/代理，配看门狗实现硬超时与取消。 |
+
+## 工程难点
+
+1. **中文全文检索**：SQLite FTS5 默认分词对中文不友好。改用 `tokenize='trigram'` 支持任意子串，再对 1–2 字短词回退到 `instr()` 扫描，并按「文件名命中 > bm25 > 归档时间」排序。一万份文档实测 **232–242 ms**。
+2. **安全归档**：复制到同目录临时文件 → 边写边算 SHA-256 → 复读校验 → `rename` 原子发布；任何一步失败都清理临时文件。进程被杀后启动对账，已落盘未提交的记录自动补提交。
+3. **解析隔离**：PDFium 是原生库，畸形 PDF 可能崩溃。提取在独立子进程运行，父进程用 **Job Object** 限制 384 MB 内存、15 秒超时，超时即终止，UI 与索引队列不受影响。
+4. **文件身份与对账**：以卷序列号 + 文件索引识别副本身份，配合 `operations` 状态机（preparing → copying → ready → published → committed）实现崩溃恢复；外部改名/替换会被识别为失效记录而不是静默返回旧数据。
+5. **Windows 凭据与网络**：API Key 写入 Credential Manager，界面只回显掩码；HTTP 层用 WinHTTP + 看门狗线程，超时或用户取消时关闭请求句柄实现真正中断，而不是放弃等待。
+6. **UI 与 DPI**：无边框透明窗 + 拖放命中测试需要把物理像素坐标换算成逻辑坐标；展开/收起时按工作区钳制窗口位置，避免移出屏幕。
+
+## 实测数据
+
+| 项目 | 结果 |
+|---|---|
+| 自动化测试 | `cargo test` 30 通过 / 0 失败 / 4 项按条件跳过（需桌面二进制或长样本） |
+| 一万份文档检索 | 中文查询 232–242 ms，稀有词 4 ms，首批最多 200 条 |
+| 真实 DeepSeek 联调 | 连接测试 936 ms；2 份样本分类 975 ms，采纳 2/2 |
+| 安装包 | NSIS 6.45 MiB，静默安装/卸载通过；卸载保留归档文件与本地数据库 |
+| 类型检查 | `tsc --noEmit` 通过 |
+
+## 项目结构
+
+```text
+.
+├─ archivebox/
+│  ├─ src/                        # React 面板：归档、搜索、设置、快速分类
+│  │  ├─ main.tsx                 # 视图切换、拖放、托盘事件
+│  │  ├─ FolderManager.tsx        # 分类与文件列表
+│  │  ├─ SearchPanel.tsx          # 检索、排序、索引状态
+│  │  ├─ QuickClassify.tsx        # 发送确认 → 建议 → 应用
+│  │  └─ AiSettings.tsx           # 开关、模型、密钥、连接测试
+│  ├─ src-tauri/src/
+│  │  ├─ archive.rs               # 复制/校验/原子发布、恢复状态机
+│  │  ├─ archive/manage.rs        # 分类 CRUD、移动、撤销
+│  │  ├─ archive/search.rs        # FTS5 索引、检索、后台索引线程
+│  │  ├─ ai/                      # 配置、凭据、校验、WinHTTP 客户端
+│  │  ├─ extract.rs               # 子进程文本提取
+│  │  └─ safe_file.rs             # 路径安全、句柄、原子写入
+│  ├─ native/                     # PDFium 运行库与许可证
+│  └─ tests/fixtures/             # 中文样本、扫描件、损坏文件
+├─ docs/                          # 各阶段验证记录与截图
+└─ ARCHIVEBOX_SPEC.md             # 需求基线
+```
+
+## 本地运行
+
+需要 Windows 11 x64、Node.js 24、Rust MSVC、Visual Studio C++ Build Tools、Windows SDK、WebView2。
 
 ```powershell
 cd archivebox
 npm ci
-npm test                      # cargo test
-npm run tauri dev             # 开发运行
-npm run tauri build           # 发布构建 + NSIS 安装包
+npm test                # cargo test
+npm run tauri dev       # 开发运行
+npm run tauri build     # 发布构建 + NSIS 安装包
 ```
 
-`archivebox/native` 内的 PDFium 运行库与许可证随安装包分发。
+发布页提供安装包与 `SHA256SUMS.txt`：[Releases](../../releases)。
 
-## 文档
+## 隐私与安全
 
-- [ARCHIVEBOX_SPEC.md](ARCHIVEBOX_SPEC.md)：需求基线
-- [docs/](docs)：各阶段验证记录（0、1、2、3、4、4A、5）
+- 归档、提取、索引、检索全部本机完成；AI 关闭时不联网。
+- 启用 AI 后只发送文件名、候选分类名和用户勾选的摘录（每份 ≤1000 字），不发送文件本体、绝对路径或完整索引。
+- API Key 保存在 Windows 凭据管理器，不进入 SQLite、日志或导出包；界面只显示 `sk-••••xxxx`。
+- 模型输出按不可信数据处理：分类标识逐项校验，伪造或已删除的分类会被拒绝，无法判断时回退为「待人工判断」。
+- 归档目录防路径穿越、拒绝重解析点；同名不覆盖。
 
-## 隐私
+## 边界与路线图
 
-归档、文本提取与检索全部在本机完成。启用 AI 分类后，只有你确认发送的文件名、候选分类名和可选摘录会发往 `api.deepseek.com`；不发送文件本体、绝对路径或完整索引。API Key 由 Windows 凭据管理器保存，不写入数据库、日志或导出包。
+已记录但未完成的验证：多显示器、125% 以外的 DPI、真实断电、断网实测、长时间资源占用、多人用户测试。
+
+后续方向：
+
+1. 归档根目录迁移向导（当前固定，避免旧文件「消失」）；
+2. 元数据备份/恢复（数据库丢失后归档时间无法恢复）；
+3. 索引队列的并发度与进度可视化；
+4. 可选的批量分类与规则记忆。
 
 ## 许可证
 
