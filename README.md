@@ -127,12 +127,16 @@ flowchart LR
 ```powershell
 cd archivebox
 npm ci
+npm run test:frontend   # 搜索提示、分类选择和失败重试的状态逻辑测试
+npm run build           # TypeScript 检查 + 前端生产构建
 npm test                # cargo test
 npm run tauri dev       # 开发运行
 npm run tauri build     # 发布构建 + NSIS 安装包
 ```
 
 发布页提供安装包与 `SHA256SUMS.txt`：[Releases](../../releases)。
+
+自动化检查配置见 [Windows CI](.github/workflows/ci.yml)，覆盖前端状态测试、类型检查、前端构建和 Rust 默认测试。桌面交互及被忽略的验收测试需要单独执行；本地配置验证记录见 [优化记录](docs/优化记录.md)。
 
 ## 隐私与安全
 

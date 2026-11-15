@@ -1,18 +1,10 @@
+import {describeSearch} from './searchState';
 import {useEffect,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 type Hit={id:string;name:string;folder:string;kind:string;archived_at:number;state:string;reason:string;snippet:string;available:boolean};
 type Page={hits:Hit[];status:[string,number][];limited:boolean};
 type Status={counts:[string,number][];error:string};
 const labels:Record<string,string>={pending:'等待索引',indexing:'正在提取',indexed:'正文已索引',unsupported:'仅文件名',failed:'提取失败'};
-type Pending={waiting:number;unsupported:number;failed:number};
-function describe({waiting,unsupported,failed}:Pending,empty:boolean){
-  const parts:string[]=[];
-  if(waiting>0)parts.push(empty?`${waiting} 个文件仍在提取正文，完成前只能按文件名命中，结果会自动更新。`:`还有 ${waiting} 个文件正在提取正文，结果会自动更新。`);
-  if(unsupported>0)parts.push(`${unsupported} 个文件没有可提取的文字层，仅支持文件名检索。`);
-  if(failed>0)parts.push(`${failed} 个文件正文提取失败，需先转换格式或在设置中重建索引。`);
-  if(!parts.length)return empty?'文件名和已索引正文中没有匹配。':'';
-  return (empty?'已索引内容无匹配：':'')+parts.join('');
-}
 function Highlight({text,query}:{text:string;query:string}){
   const start=text.toLowerCase().indexOf(query.toLowerCase());
   return start<0?<>{text}</>:<>{text.slice(0,start)}<mark>{text.slice(start,start+query.length)}</mark>{text.slice(start+query.length)}</>;
@@ -48,8 +40,7 @@ export default function SearchPanel({settings=false}:{settings?:boolean}){
     catch(e){setNotice(String(e));}
   }
   const counts=status?.counts || [];
-  const tally=(s:string)=>counts.find(([k])=>k===s)?.[1] ?? 0;
-  const note=!settings&&page?describe({waiting:tally('pending')+tally('indexing'),unsupported:tally('unsupported'),failed:tally('failed')},!page.hits.length):'';
+  const note=!settings&&page?describeSearch(counts,!page.hits.length):'';
   return <div className="search">
     {settings?<><h2>全文索引</h2><button onClick={async()=>{
       try{await invoke('rebuild_index');setNotice('已请求重建，后台将重新提取正文。');}catch(e){setError(String(e));}

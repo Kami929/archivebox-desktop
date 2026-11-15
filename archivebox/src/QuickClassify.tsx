@@ -1,3 +1,4 @@
+import {selectSuggestions,applicationItems,mergeOutcomes,failedIds} from './classificationState';
 import {useEffect, useState, type ReactNode} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 
@@ -29,15 +30,10 @@ export default function QuickClassify({ids,report,onClose,onApplied}:Props) {
   },[ids]);
 
   function accept(answer:Suggested) {
-    const next:Record<string,string>={};
-    const on:Record<string,boolean>={};
-    answer.items.forEach(item=>{
-      next[item.file_id]=item.category;
-      on[item.file_id]=item.status==='suggested';
-    });
+    const selection=selectSuggestions(answer.items);
     setSuggestions(answer.items);
-    setPicked(next);
-    setIncluded(on);
+    setPicked(selection.picked);
+    setIncluded(selection.included);
     setLatency(answer.latency_ms);
     setOutcomes([]);
     setPhase('review');
@@ -60,19 +56,13 @@ export default function QuickClassify({ids,report,onClose,onApplied}:Props) {
   }
 
   async function apply(only?:string[]) {
-    const items=Object.entries(picked)
-      .filter(([id,category])=>!!category && !!included[id] && (!only || only.includes(id)))
-      .map(([fileId,category])=>({fileId,category}));
+    const items=applicationItems(picked,included,only);
     if(!items.length){setError('请至少勾选一条建议并选择分类。');return;}
     setPhase('applying');
     setError('');
     try {
       const result=await invoke<Outcome[]>('ai_apply',{items});
-      setOutcomes(current=>{
-        const map=new Map(current.map(o=>[o.file_id,o]));
-        result.forEach(o=>map.set(o.file_id,o));
-        return [...map.values()];
-      });
+      setOutcomes(current=>mergeOutcomes(current,result));
       const failed=result.filter(o=>!o.ok);
       setPhase('done');
       report(failed.length?`已应用 ${result.length-failed.length} 项，${failed.length} 项未完成。`:`已应用 ${result.length} 项分类。`);
@@ -146,7 +136,7 @@ export default function QuickClassify({ids,report,onClose,onApplied}:Props) {
     <ul>{outcomes.map(o=><li key={o.file_id}>{o.name} · {o.ok?'已移动':'失败'}：{o.detail}</li>)}</ul>
     {error && <p role="alert">{error}</p>}
     {phase==='done' && <>
-      {!!failed.length && <button onClick={()=>void apply(failed.map(o=>o.file_id))}>重试未完成项</button>}
+      {!!failed.length && <button onClick={()=>void apply(failedIds(outcomes))}>重试未完成项</button>}
       <button onClick={()=>void close()}>完成</button>
     </>}
   </>);

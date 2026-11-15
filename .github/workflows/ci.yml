@@ -1,0 +1,41 @@
+name: Reliability checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: archivebox
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: archivebox/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Frontend state tests
+        run: npm run test:frontend
+      - name: Typecheck and build frontend
+        run: npm run build
+      - name: Set up Rust MSVC
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+      - name: Rust tests (desktop and large-fixture tests remain ignored)
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
