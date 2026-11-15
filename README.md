@@ -1,15 +1,36 @@
 # ArchiveBox（归档盒）
 
-Windows 11 桌面悬浮归档盒：把文件拖进桌面上的小盒子就完成归档，之后按**文件名和正文**检索；分类随时可调，归档时间独立于文件系统。可选接入自己的 DeepSeek Key 做快速分类，发送前必须确认。
+**基于 Tauri 2、Rust、React 19 与 SQLite FTS5 的 Windows 本地文件归档与全文检索工具，支持可选的 DeepSeek 辅助分类。**
+
+ArchiveBox 将桌面拖放、文档解析、中文检索和分类管理整合到一个悬浮窗口中：React + TypeScript 负责交互，Rust 通过 Tauri IPC 执行文件操作，SQLite 保存元数据并建立正文索引。用户可使用自己的 DeepSeek API Key 获取分类建议，确认后再应用到本地文件。
 
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.99-000000?logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-MSVC-000000?logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-FTS5%20trigram-003B57?logo=sqlite&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-11-0078D6?logo=windows&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
 ![Version](https://img.shields.io/badge/version-1.0.0-blue)
+
+## 技术栈
+
+| 技术层 | 主要技术 | 项目中的具体职责 |
+|---|---|---|
+| 桌面运行时 | **Tauri 2 · WebView2 · tauri-plugin-window-state** | 承载透明悬浮窗、系统托盘、拖放事件与窗口状态恢复，通过 IPC 连接前端和 Rust。 |
+| 前端交互 | **React 19 · TypeScript 5.9 · Vite 7** | 归档面板、搜索结果、设置与分类确认流程；类型检查和生产资源构建。 |
+| 系统后端 | **Rust · Serde · windows-sys** | Tauri 命令、结构化数据交换、文件操作与 Win32 API 集成。 |
+| 本地数据与检索 | **SQLite · rusqlite · FTS5 trigram** | 保存归档元数据与操作状态；中文子串索引、短词回退检索及相关性排序。 |
+| 文档解析 | **PDFium / pdfium-render · zip · roxmltree · encoding_rs** | 提取 PDF 文字层、DOCX ZIP/XML 正文和 TXT 文本；解析任务在独立子进程运行。 |
+| 文件安全 | **SHA-256 / sha2 · Windows 文件身份 · Job Objects** | 副本完整性校验、撤销前身份检查，以及解析进程的资源限制。 |
+| AI 分类接入 | **DeepSeek Chat API · WinHTTP · Windows Credential Manager** | 用户自带密钥、HTTPS 请求、取消与超时控制；模型建议校验后由用户确认应用。 |
+| 测试与持续集成 | **Vitest 4 · cargo test · GitHub Actions** | 前端状态逻辑测试、Rust 自动化测试，以及 Windows runner 上的类型检查和前端构建。 |
+| 打包交付 | **Tauri CLI · NSIS** | 构建 Windows 安装包，集成 PDFium 运行库与第三方许可证。 |
+
+技术实现对应两条主要流程：
+
+- **本地归档与检索**：拖放事件 → Rust 复制与校验 → SQLite 记录 → 子进程提取正文 → FTS5 检索 → React 展示结果。
+- **辅助分类**：选择文件 → 确认发送字段 → WinHTTP 调用 DeepSeek → 校验分类建议 → 人工调整与确认 → Rust 执行分类。
 
 ## 界面展示
 
@@ -54,7 +75,7 @@ flowchart LR
     W -->|Tauri IPC| R["Rust 后端"]
     R --> DB[("SQLite<br/>FTS5 trigram")]
     R --> FS["归档根目录<br/>普通文件 + 操作日志"]
-    R --> EX["PDFium 子进程<br/>Job Object 限额"]
+    R --> EX["文档提取子进程<br/>PDFium / ZIP + XML / TXT<br/>Job Object 限额"]
     R --> CM["Windows 凭据管理器"]
     R -->|HTTPS · WinHTTP| AI["DeepSeek API<br/>（可选，需确认）"]
 ```
@@ -64,18 +85,6 @@ flowchart LR
 - **前端不碰磁盘**：所有文件操作由 Rust 封装，前端只传稳定的 file id，不拼接路径。
 - **文件身份不依赖路径**：用卷序列号 + 文件索引作为 identity，改名/移动后仍能校验副本。
 - **AI 只拿得到文本**：模型收到临时编号、文件名、分类名和可选摘录；不含路径、文件本体或完整索引。
-
-## 技术栈
-
-| 层 | 选型 | 为什么 |
-|---|---|---|
-| 桌面框架 | **Tauri 2** | 安装包约 6.5 MB、常驻内存低；Rust 侧可直接调用 Win32，比 Electron 更适合做托盘/置顶/拖放这类系统集成。 |
-| 后端 | **Rust**（rusqlite / windows-sys / pdfium-render） | 文件复制、原子落盘、SHA-256 校验、Job Object 限额都需要零 GC、可预测的系统调用。 |
-| 前端 | **React 19 + TypeScript** | 面板以状态驱动为主；`tsc --noEmit` 作为提交前类型闸门。 |
-| 数据 | **SQLite + FTS5（trigram）** | 单机零运维；trigram 让中文子串检索不依赖分词词典。 |
-| 文本提取 | **PDFium（原生 DLL）+ DOCX(ZIP/XML) + encoding_rs** | PDF 用工业级解析器，DOCX 直接解 XML；提取放在独立子进程里隔离崩溃。 |
-| Windows 集成 | **windows-sys**（Shell、凭据管理器、WinHTTP、Job Objects） | 托盘、默认程序打开、资源管理器定位、密钥存储、HTTPS 全部走系统 API。 |
-| AI（可选） | **DeepSeek Chat API**，自研 WinHTTP 客户端 | 不引入 HTTP crate；用系统 TLS/代理，配看门狗实现硬超时与取消。 |
 
 ## 工程难点
 
@@ -88,9 +97,13 @@ flowchart LR
 
 ## 实测数据
 
+以下为项目验证记录中的结果，耗时与包体积对应当时的环境和样本，不代表所有设备表现。自动化测试已于 2026-11-15 在 Windows CI 复验。
+
 | 项目 | 结果 |
 |---|---|
-| 自动化测试 | `cargo test` 30 通过 / 0 失败 / 4 项按条件跳过（需桌面二进制或长样本） |
+| Rust 自动化测试 | `cargo test` 30 通过 / 0 失败 / 4 项按条件跳过 |
+| 前端状态测试 | Vitest 9 项通过，覆盖搜索提示、分类选择和失败重试 |
+| Windows CI | 前端测试、类型检查、前端构建与 Rust 测试均通过：[运行记录](https://github.com/Kami929/archivebox-desktop/actions/runs/43702659311) |
 | 一万份文档检索 | 中文查询 232–242 ms，稀有词 4 ms，首批最多 200 条 |
 | 真实 DeepSeek 联调 | 连接测试 936 ms；2 份样本分类 975 ms，采纳 2/2 |
 | 安装包 | NSIS 6.45 MiB，静默安装/卸载通过；卸载保留归档文件与本地数据库 |
